@@ -13,9 +13,29 @@ def normalize_path(path):
     return path.lower()
 
 
+def is_test_file(path):
+    """Identify test directories and common Python test files."""
+    path = normalize_path(path)
+
+    parts = path.split("/")
+
+    if "tests" in parts or "test" in parts:
+        return True
+
+    filename = parts[-1] if parts else ""
+
+    return (
+        filename.startswith("test_")
+        or filename.endswith("_test.py")
+        or filename == "conftest.py"
+    )
+
+
 def read_csv(path):
     if not path.exists():
-        raise FileNotFoundError(f"Required report not found: {path}")
+        raise FileNotFoundError(
+            f"Required report not found: {path}"
+        )
 
     with open(path, "r", encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
@@ -34,7 +54,6 @@ def load_historical_evidence(report_dir):
         confidence_ab = float(row["confidence_a_to_b"])
         confidence_ba = float(row["confidence_b_to_a"])
 
-        # Evidence when A is changed and B may be affected.
         evidence[file_a].append({
             "candidate": file_b,
             "confidence": confidence_ab,
@@ -42,7 +61,6 @@ def load_historical_evidence(report_dir):
             "shared_commits": shared
         })
 
-        # Evidence when B is changed and A may be affected.
         evidence[file_b].append({
             "candidate": file_a,
             "confidence": confidence_ba,
@@ -61,12 +79,9 @@ def load_structural_evidence(report_dir):
         source = normalize_path(row["source_file"])
         target = normalize_path(row["target_file"])
 
-        dependency_type = row["dependency_type"]
-
-        # If target changes, source may be affected.
         evidence[target].append({
             "candidate": source,
-            "dependency_type": dependency_type,
+            "dependency_type": row["dependency_type"],
             "details": row["details"],
             "line": row["line"]
         })
@@ -74,15 +89,20 @@ def load_structural_evidence(report_dir):
     return evidence
 
 
-
 def calculate_predictions(changed_files, historical, structural):
 
-    # Identify all files in the current structural dataset.
+    # Identify files in the current structural dataset.
     current_files = set(structural.keys())
 
     for items in structural.values():
         for item in items:
             current_files.add(item["candidate"])
+
+    # Only production files are valid impact candidates.
+    production_files = {
+        path for path in current_files
+        if not is_test_file(path)
+    }
 
     predictions = defaultdict(
         lambda: {
@@ -105,9 +125,14 @@ def calculate_predictions(changed_files, historical, structural):
                 f"Changed file not found in structural dataset: {changed}"
             )
 
+        if is_test_file(changed):
+            raise ValueError(
+                f"Changed file is a test file, not a production component: {changed}"
+            )
+
     for changed in changed_files:
 
-        # Historical evidence
+        # Historical evidence.
         for item in historical.get(changed, []):
 
             candidate = item["candidate"]
@@ -115,11 +140,12 @@ def calculate_predictions(changed_files, historical, structural):
             if candidate in changed_files:
                 continue
 
-            # Ignore files absent from current source structure.
-            if candidate not in current_files:
+            if candidate not in production_files:
                 continue
 
-            support = min(item["shared_commits"] / 5.0, 1.0)
+            support = min(
+                item["shared_commits"] / 5.0, 1.0
+            )
 
             score = (
                 0.5 * item["confidence"]
@@ -141,7 +167,7 @@ def calculate_predictions(changed_files, historical, structural):
                 f"Historically changed with {changed}"
             )
 
-        # Structural evidence
+        # Structural evidence.
         for item in structural.get(changed, []):
 
             candidate = item["candidate"]
@@ -149,7 +175,7 @@ def calculate_predictions(changed_files, historical, structural):
             if candidate in changed_files:
                 continue
 
-            if candidate not in current_files:
+            if candidate not in production_files:
                 continue
 
             weights = {
@@ -215,7 +241,9 @@ def calculate_predictions(changed_files, historical, structural):
         reverse=True
     )
 
+
 def main():
+
     parser = argparse.ArgumentParser(
         description="IMPACTLENS Impact Prediction Engine"
     )
@@ -230,7 +258,7 @@ def main():
         "--changed",
         nargs="+",
         required=True,
-        help="Changed file paths relative to repository source"
+        help="Changed production file paths"
     )
 
     args = parser.parse_args()
@@ -271,17 +299,20 @@ def main():
     with open(
         output_file, "w", encoding="utf-8", newline=""
     ) as file:
+
         writer = csv.DictWriter(
             file, fieldnames=fieldnames
         )
+
         writer.writeheader()
         writer.writerows(predictions)
 
     print("\n========== PREDICTION RESULTS ==========")
     print("Changed files:", len(args.changed))
-    print("Potentially affected files:", len(predictions))
+    print("Potentially affected production files:", len(predictions))
 
     for index, item in enumerate(predictions[:15], 1):
+
         print(
             f"\n{index}. {item['affected_file']}"
             f"\n   Combined score: {item['combined_score']}"
