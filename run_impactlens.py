@@ -1,11 +1,11 @@
-
+﻿
 import argparse
 import subprocess
 import sys
 from pathlib import Path
 
 
-def run_engine(name, script, root, changed=None):
+def run_engine(name, script, root, changed=None, message=None):
     """Execute one IMPACTLENS engine."""
 
     command = [
@@ -17,6 +17,9 @@ def run_engine(name, script, root, changed=None):
 
     if changed:
         command.extend(["--changed", *changed])
+
+    if message:
+        command.extend(["--message", message])
 
     print("\n" + "=" * 55)
     print(f"  RUNNING: {name}")
@@ -39,8 +42,9 @@ def run_engine(name, script, root, changed=None):
 
 
 def main():
+
     parser = argparse.ArgumentParser(
-        description="IMPACTLENS One-Command Integration Pipeline"
+        description="IMPACTLENS Eight-Engine Integration Pipeline"
     )
 
     parser.add_argument(
@@ -56,6 +60,12 @@ def main():
         help="One or more changed production file paths"
     )
 
+    parser.add_argument(
+        "--message",
+        default="",
+        help="Optional change description"
+    )
+
     args = parser.parse_args()
 
     project_dir = Path(__file__).resolve().parent
@@ -68,14 +78,19 @@ def main():
     root = root.resolve()
 
     if not root.is_dir():
-        parser.error(f"Repository directory does not exist: {root}")
+        parser.error(
+            f"Repository directory does not exist: {root}"
+        )
 
     scripts = {
         "Historical Change Analyzer": "change_analyzer.py",
         "Structural Dependency Analyzer": "dependency_analyzer.py",
         "Impact Prediction Engine": "impact_predictor.py",
+        "Confidence Analysis Engine": "confidence_analyzer.py",
         "Risk Assessment Engine": "risk_assessor.py",
-        "Test Recommendation Engine": "test_recommender.py"
+        "Test Recommendation Engine": "test_recommender.py",
+        "Change Intent Understanding Engine": "change_intent_analyzer.py",
+        "Test Gap Analysis Engine": "test_gap_analyzer.py"
     }
 
     print("\n")
@@ -90,8 +105,9 @@ def main():
     for file in args.changed:
         print(f"       - {file}")
 
-    # Verify all engine scripts exist before execution.
+    # Verify that all eight engine scripts exist.
     for name, filename in scripts.items():
+
         script_path = project_dir / filename
 
         if not script_path.is_file():
@@ -120,17 +136,40 @@ def main():
         args.changed
     )
 
-    # Stage 4: Risk Assessment
+    # Stage 4: Confidence Analysis
+    run_engine(
+        "Confidence Analysis Engine",
+        project_dir / "confidence_analyzer.py",
+        root
+    )
+
+    # Stage 5: Risk Assessment
     run_engine(
         "Risk Assessment Engine",
         project_dir / "risk_assessor.py",
         root
     )
 
-    # Stage 5: Test Recommendation
+    # Stage 6: Test Recommendation
     run_engine(
         "Test Recommendation Engine",
         project_dir / "test_recommender.py",
+        root
+    )
+
+    # Stage 7: Change Intent Understanding
+    run_engine(
+        "Change Intent Understanding Engine",
+        project_dir / "change_intent_analyzer.py",
+        root,
+        args.changed,
+        args.message
+    )
+
+    # Stage 8: Test Gap Analysis
+    run_engine(
+        "Test Gap Analysis Engine",
+        project_dir / "test_gap_analyzer.py",
         root
     )
 
@@ -141,10 +180,11 @@ def main():
     print("       IMPACTLENS PIPELINE COMPLETED")
     print("=" * 55)
 
-    print("\n[SUCCESS] All five engines executed successfully.")
+    print("\n[SUCCESS] All eight engines executed successfully.")
     print(f"[REPORTS] {report_dir}")
 
     print("\nGenerated reports:")
+
     reports = [
         "cochange_report.csv",
         "structural_dependencies.csv",
@@ -152,12 +192,16 @@ def main():
         "function_calls.csv",
         "dependency_summary.json",
         "impact_predictions.csv",
+        "confidence_analysis.csv",
         "risk_assessment.csv",
         "test_recommendations.csv",
-        "unmapped_affected_components.csv"
+        "unmapped_affected_components.csv",
+        "change_intent_report.csv",
+        "test_gap_analysis.csv"
     ]
 
     for report in reports:
+
         report_path = report_dir / report
 
         if report_path.exists():
